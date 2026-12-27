@@ -3,7 +3,6 @@ using System.Drawing;
 using System.Windows.Forms;
 using SmartGoldbergEmu.Helpers;
 using SmartGoldbergEmu.Models;
-using SmartGoldbergEmu.Properties;
 using SmartGoldbergEmu.Services;
 
 namespace SmartGoldbergEmu.Forms
@@ -101,7 +100,7 @@ namespace SmartGoldbergEmu.Forms
         {
             if (_appIconApplied)
                 return;
-            Icon source = Resources.steam_gold_x128;
+            Icon source = AppBrandAssets.SteamGoldIcon128;
             if (source == null)
                 return;
             // Clone: Form.Dispose disposes Icon and would otherwise kill the cached resource.

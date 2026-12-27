@@ -1,6 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
-using SmartGoldbergEmu.Properties;
+using SmartGoldbergEmu.Helpers;
 
 namespace SmartGoldbergEmu.Forms
 {
@@ -23,7 +23,7 @@ namespace SmartGoldbergEmu.Forms
             this.btnOk = new Button();
             ((System.ComponentModel.ISupportInitialize)(this.picLogo)).BeginInit();
             this.SuspendLayout();
-            this.picLogo.Image = Resources.gold_steam_128_logo;
+            this.picLogo.Image = AppBrandAssets.GoldSteamLogo128;
             this.picLogo.Location = new Point(12, 12);
             this.picLogo.Margin = new Padding(2);
             this.picLogo.Name = "picLogo";

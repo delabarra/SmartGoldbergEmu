@@ -456,6 +456,13 @@ namespace SmartGoldbergEmu.Services
                     else
                     {
                         // ActiveProcess registers both arches when present — deploy x86 and x64 like ColdClient.
+                        string installFolder = GameFolderPathHelper.GetLaunchBaseGameFolder(game);
+                        SanitizeSteamClientLaunchSites(
+                            exeDirectory,
+                            installFolder,
+                            useX64,
+                            win32DeployState);
+
                         string dllTargetDirectory = PathConstants.GetGameFolder(game.AppId);
                         sourceModInstallFolder = dllTargetDirectory;
 
@@ -723,7 +730,7 @@ namespace SmartGoldbergEmu.Services
                 || File.Exists(Path.Combine(gameLibrary, PathConstants.GoldbergGameOverlayRendererDll64));
 
             // steamclient_extra_* only mem-patches SteamStub; inject solely when ColdClient + stub still on the exe.
-            bool hasSteamStub = DetectsSteamStubOnExecutable(gameExePath);
+            bool hasSteamStub = DetectsSteamStubOnLaunchChain(gameExePath);
             string dllsToInjectFolder = ColdClientLoaderIniWriter.ResolveStubDrmInjectFolder(hasSteamStub);
             if (hasSteamStub && string.IsNullOrEmpty(dllsToInjectFolder))
             {
@@ -775,10 +782,26 @@ namespace SmartGoldbergEmu.Services
             if (game != null && game.LaunchMode == GoldbergLaunchMode.ColdClient)
                 return ValidationResult.Success();
 
+            string stubPatchTarget;
+            try
+            {
+                if (!StubKitService.TryResolveSteamStubPatchTarget(launchExecutablePath, out stubPatchTarget)
+                    || string.IsNullOrEmpty(stubPatchTarget))
+                {
+                    return ValidationResult.Success();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError("SteamStub target resolve failed for launch executable.", ex);
+                return ValidationResult.Failure(
+                    "Could not check the game executable for SteamStub: " + ex.Message);
+            }
+
             DetectResult detect;
             try
             {
-                detect = StubKitService.DetectExecutable(launchExecutablePath);
+                detect = StubKitService.DetectExecutable(stubPatchTarget);
             }
             catch (Exception ex)
             {
@@ -798,16 +821,28 @@ namespace SmartGoldbergEmu.Services
                     + "Launch aborted.");
             }
 
-            _logger?.LogDebug("SteamStub detected; unpacking for this launch session: " + launchExecutablePath);
+            if (!string.Equals(
+                    Path.GetFullPath(stubPatchTarget),
+                    Path.GetFullPath(launchExecutablePath),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                _logger?.LogDebug(
+                    "SteamStub on delegated game binary; launcher="
+                    + launchExecutablePath
+                    + ", patch target="
+                    + stubPatchTarget);
+            }
+
+            _logger?.LogDebug("SteamStub detected; unpacking for this launch session: " + stubPatchTarget);
             StubKitApplyResult apply = ServiceLocator.StubKitService.ApplyForLaunchSession(
-                launchExecutablePath,
+                stubPatchTarget,
                 _logger);
             if (apply == null || !apply.Success)
             {
-                return ValidationResult.Failure(FormatStubApplyFailureMessage(apply, launchExecutablePath));
+                return ValidationResult.Failure(FormatStubApplyFailureMessage(apply, stubPatchTarget));
             }
 
-            string exeFull = Path.GetFullPath(launchExecutablePath);
+            string exeFull = Path.GetFullPath(stubPatchTarget);
             stubExeRestore = new PersistedStubExeRestore
             {
                 ExecutablePath = exeFull,
@@ -849,14 +884,21 @@ namespace SmartGoldbergEmu.Services
 
         // True when SteamStub is still present. Use CanRemove as well as Variant: large-file headers-only
         // detect reports Name="SteamStub (.bind)" with Variant=None and CanRemove=true.
-        private static bool DetectsSteamStubOnExecutable(string executablePath)
+        private static bool DetectsSteamStubOnLaunchChain(string launchExecutablePath)
         {
-            if (string.IsNullOrWhiteSpace(executablePath) || !File.Exists(executablePath))
+            if (string.IsNullOrWhiteSpace(launchExecutablePath) || !File.Exists(launchExecutablePath))
                 return false;
 
             try
             {
-                return DetectResultLooksLikeSteamStub(StubKitService.DetectExecutable(executablePath));
+                string stubPatchTarget;
+                if (!StubKitService.TryResolveSteamStubPatchTarget(launchExecutablePath, out stubPatchTarget)
+                    || string.IsNullOrEmpty(stubPatchTarget))
+                {
+                    return false;
+                }
+
+                return DetectResultLooksLikeSteamStub(StubKitService.DetectExecutable(stubPatchTarget));
             }
             catch
             {
@@ -965,6 +1007,132 @@ namespace SmartGoldbergEmu.Services
                 : new[] { PathConstants.GoldbergSteamDllFileName };
 
             MoveAsideStrayDlls(exeDirectory, fileNames, () => GetOrCreatePrimaryDeploySite(deployState));
+        }
+
+        /// <summary>
+        /// SteamClient mode: ActiveProcess points at games/{appId} Goldberg steamclient. Any steamclient or
+        /// overlay beside the exe (shipped with the game or left from StandardSteamApi) wins DLL search and
+        /// breaks init. Restore steam_api from .sge when Goldberg overwrote it so the original pairs with
+        /// the registry client path.
+        /// </summary>
+        private void SanitizeSteamClientLaunchSites(
+            string exeDirectory,
+            string startFolder,
+            bool useX64,
+            Win32DllDeploymentState deployState)
+        {
+            var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(exeDirectory) && Directory.Exists(exeDirectory))
+                dirs.Add(Path.GetFullPath(exeDirectory));
+            CollectSteamApiDeployDirectories(startFolder, useX64, dirs);
+            CollectSteamApiDeployDirectories(exeDirectory, useX64, dirs);
+
+            if (dirs.Count == 0)
+                return;
+
+            int movedClients = 0;
+            int restoredApis = 0;
+            Func<StandardDeploySite> getSite = () => GetOrCreatePrimaryDeploySite(deployState);
+            string apiFileName = useX64
+                ? PathConstants.GoldbergStandardSteamApiDll64
+                : PathConstants.GoldbergStandardSteamApiDll32;
+
+            foreach (string dir in dirs)
+            {
+                int presentBefore = CountExistingFiles(dir, SteamClientAndOverlayDllFileNames);
+                if (presentBefore > 0)
+                {
+                    MoveAsideStrayDlls(dir, SteamClientAndOverlayDllFileNames, getSite);
+                    int presentAfter = CountExistingFiles(dir, SteamClientAndOverlayDllFileNames);
+                    movedClients += Math.Max(0, presentBefore - presentAfter);
+                }
+
+                if (TryRestoreSteamApiFromLaunchBackup(dir, apiFileName))
+                    restoredApis++;
+            }
+
+            if (movedClients > 0 || restoredApis > 0)
+            {
+                _logger?.LogDebug(
+                    $"SteamClient launch sanitize: moved {movedClients} stray client/overlay file(s); "
+                    + $"restored {restoredApis} steam_api from backup.");
+            }
+        }
+
+        private static int CountExistingFiles(string directory, string[] fileNames)
+        {
+            if (string.IsNullOrWhiteSpace(directory) || fileNames == null)
+                return 0;
+
+            int count = 0;
+            foreach (string name in fileNames)
+            {
+                if (File.Exists(Path.Combine(directory, name)))
+                    count++;
+            }
+
+            return count;
+        }
+
+        private static void CollectSteamApiDeployDirectories(string root, bool useX64, HashSet<string> deployDirs)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root) || deployDirs == null)
+                return;
+
+            string preferred = useX64
+                ? PathConstants.GoldbergStandardSteamApiDll64
+                : PathConstants.GoldbergStandardSteamApiDll32;
+            string other = useX64
+                ? PathConstants.GoldbergStandardSteamApiDll32
+                : PathConstants.GoldbergStandardSteamApiDll64;
+
+            try
+            {
+                string rootFull = Path.GetFullPath(root);
+                if (File.Exists(Path.Combine(rootFull, preferred))
+                    || File.Exists(Path.Combine(rootFull, other)))
+                {
+                    deployDirs.Add(rootFull);
+                }
+
+                foreach (string dir in Directory.EnumerateDirectories(rootFull))
+                {
+                    if (File.Exists(Path.Combine(dir, preferred))
+                        || File.Exists(Path.Combine(dir, other)))
+                    {
+                        deployDirs.Add(Path.GetFullPath(dir));
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private static bool TryRestoreSteamApiFromLaunchBackup(string directory, string apiFileName)
+        {
+            if (string.IsNullOrWhiteSpace(directory) || string.IsNullOrWhiteSpace(apiFileName))
+                return false;
+
+            string path = Path.Combine(directory, apiFileName);
+            string backupPath = path + PathConstants.SteamApiBackupSidecarExtension;
+            if (!File.Exists(backupPath) || !File.Exists(path))
+                return false;
+
+            try
+            {
+                long liveLen = new FileInfo(path).Length;
+                long backupLen = new FileInfo(backupPath).Length;
+                if (liveLen == backupLen)
+                    return false;
+
+                File.Copy(backupPath, path, overwrite: true);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private void MoveAsideStrayDlls(string directory, string[] fileNames, Func<StandardDeploySite> getSite)
@@ -1885,7 +2053,46 @@ namespace SmartGoldbergEmu.Services
                 return resolved ?? baseGameFolder;
             }
 
+            if (TryResolveInstalldirWorkingDirectory(game, baseGameFolder, out string installdirWd))
+                return installdirWd;
+
             return baseGameFolder;
+        }
+
+        // When launch paths resolve from steamapps\\common, cwd must still be the game installdir (StartFolder).
+        private static bool TryResolveInstalldirWorkingDirectory(GameConfig game, string baseGameFolder, out string workingDirectory)
+        {
+            workingDirectory = null;
+            if (game == null || string.IsNullOrWhiteSpace(game.StartFolder) || !Directory.Exists(game.StartFolder))
+                return false;
+            if (string.IsNullOrWhiteSpace(baseGameFolder))
+                return false;
+
+            try
+            {
+                string installdir = Path.GetFullPath(game.StartFolder.Trim())
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string baseFull = Path.GetFullPath(baseGameFolder.Trim())
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (string.Equals(installdir, baseFull, StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                string installRoot = Path.GetDirectoryName(installdir);
+                if (string.IsNullOrEmpty(installRoot))
+                    return false;
+
+                installRoot = Path.GetFullPath(installRoot)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (!string.Equals(installRoot, baseFull, StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                workingDirectory = installdir;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private string ResolveWorkingDirectoryUnderBase(string baseGameFolder, string userPath, string contextLabel)
@@ -1912,26 +2119,53 @@ namespace SmartGoldbergEmu.Services
             if (logResolutionSteps)
                 _logger?.LogDebug($"Launch option executable: {launchOption.Executable}");
 
-            if (!PathValidationHelper.TryResolveAndValidatePath(baseGameFolder, launchOption.Executable, out string resolved))
+            foreach (string resolutionBase in EnumerateLaunchExecutableResolutionBases(baseGameFolder, game))
             {
-                if (logWarnings)
-                    _logger?.LogWarning($"Invalid or unsafe executable path detected: {launchOption.Executable}. Using game.Path instead.");
-                return fallback;
+                if (!PathValidationHelper.TryResolveAndValidatePath(resolutionBase, launchOption.Executable, out string resolved))
+                    continue;
+
+                if (logResolutionSteps)
+                    _logger?.LogDebug($"Resolved executable path: {resolved} (base {resolutionBase})");
+
+                if (!File.Exists(resolved))
+                    continue;
+
+                if (logResolutionSteps)
+                    _logger?.LogDebug($"Using launch option executable: {resolved}");
+                return resolved;
             }
 
-            if (logResolutionSteps)
-                _logger?.LogDebug($"Resolved executable path: {resolved}");
+            if (logWarnings)
+                _logger?.LogWarning($"Launch option executable not found under launch bases: {launchOption.Executable}. Using game.Path instead.");
+            return fallback;
+        }
 
-            if (!File.Exists(resolved))
+        private static IEnumerable<string> EnumerateLaunchExecutableResolutionBases(string baseGameFolder, GameConfig game)
+        {
+            var results = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void add(string path)
             {
-                if (logWarnings)
-                    _logger?.LogWarning($"Launch option executable not found: {resolved}, falling back to game.Path");
-                return fallback;
+                if (string.IsNullOrWhiteSpace(path))
+                    return;
+                string normalized = path.Trim();
+                try
+                {
+                    normalized = Path.GetFullPath(normalized);
+                }
+                catch
+                {
+                }
+
+                if (seen.Add(normalized))
+                    results.Add(normalized);
             }
 
-            if (logResolutionSteps)
-                _logger?.LogDebug($"Using launch option executable: {resolved}");
-            return resolved;
+            add(baseGameFolder);
+            if (game != null)
+                add(GameFolderPathHelper.GetLaunchBaseGameFolder(game));
+
+            return results;
         }
 
         private ResolvedLaunchCommand ResolveLaunchCommand(

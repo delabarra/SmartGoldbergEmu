@@ -76,7 +76,8 @@ namespace SmartGoldbergEmu.Services
                         preferredDisplayName: null,
                         depotId: null,
                         downloadDepotId: null,
-                        downloadRelative: null);
+                        downloadRelative: null,
+                        game: game);
                 }
 
                 AppendPendingCommonRedistributables(game, installFolder, pending);
@@ -345,12 +346,13 @@ namespace SmartGoldbergEmu.Services
                         preferredDisplayName: depotDisplayName,
                         depotId: depotId,
                         downloadDepotId: null,
-                        downloadRelative: null);
+                        downloadRelative: null,
+                        game: game);
                     continue;
                 }
 
                 // No local script: skip download when a probe family is already on the machine.
-                if (SteamRedistributablePresence.IsConfidentlyPresent(depotId, null, normalizedRelative))
+                if (IsSharedDepotRuntimeSatisfiedForGame(game, depotId, normalizedRelative))
                 {
                     _logger?.LogDebug(
                         $"Install scripts: skipping download for depot {depotId} ({depotDisplayName}) — already present.");
@@ -387,7 +389,8 @@ namespace SmartGoldbergEmu.Services
             string preferredDisplayName,
             uint? depotId,
             uint? downloadDepotId,
-            string downloadRelative)
+            string downloadRelative,
+            GameConfig game)
         {
             if (string.IsNullOrEmpty(scriptPath) || !File.Exists(scriptPath))
                 return;
@@ -407,6 +410,8 @@ namespace SmartGoldbergEmu.Services
             foreach (KeyValue entry in runProcess.Children)
             {
                 if (entry == null || string.IsNullOrWhiteSpace(entry.Name))
+                    continue;
+                if (GameDependencyArchHelper.ShouldSkipInstallScriptProcessEntryForGame(game, entry.Name))
                     continue;
                 if (!IsProcessEntryPending(entry, job, depotId))
                     continue;
@@ -465,6 +470,27 @@ namespace SmartGoldbergEmu.Services
             }
 
             return FindChildIgnoreCase(scriptRoot, RunProcessSectionName);
+        }
+
+        private static bool IsSharedDepotRuntimeSatisfiedForGame(
+            GameConfig game,
+            uint depotId,
+            string normalizedRelativeInstallScript)
+        {
+            if (GameDependencyArchHelper.TryGetPrimaryExecutableIsX64(game, out bool gameIsX64))
+            {
+                string archEntry = gameIsX64 ? "x64" : "x86";
+                return SteamRedistributablePresence.IsConfidentlyPresent(
+                    depotId,
+                    null,
+                    normalizedRelativeInstallScript,
+                    archEntry);
+            }
+
+            return SteamRedistributablePresence.IsConfidentlyPresent(
+                depotId,
+                null,
+                normalizedRelativeInstallScript);
         }
 
         private bool IsProcessEntryPending(KeyValue entry, InstallScriptJob job, uint? depotId)

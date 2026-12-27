@@ -10,6 +10,7 @@ using System.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using SmartGoldbergEmu;
+using SmartGoldbergEmu.Helpers;
 
 namespace SmartGoldbergEmu.Generators
 {
@@ -99,16 +100,10 @@ namespace SmartGoldbergEmu.Generators
 
         private static IReadOnlyList<FallbackTileArtRow> LoadSpecRows()
         {
-            var asm = typeof(TileGenerator).Assembly;
-            var resourceName = asm.GetManifestResourceNames()
-                .FirstOrDefault(n => n.EndsWith("FallbackTileArt.csv", StringComparison.OrdinalIgnoreCase));
-            if (resourceName == null)
-                throw new InvalidOperationException("Embedded resource FallbackTileArt.csv was not found.");
-
-            using (var stream = asm.GetManifestResourceStream(resourceName))
+            using (Stream stream = EmbeddedAssemblyResourceHelper.OpenStream(typeof(TileGenerator), "FallbackTileArt.csv"))
             {
                 if (stream == null)
-                    throw new InvalidOperationException("Could not open embedded FallbackTileArt.csv stream.");
+                    throw new InvalidOperationException("Embedded resource FallbackTileArt.csv was not found.");
 
                 using (var reader = new StreamReader(stream))
                 {

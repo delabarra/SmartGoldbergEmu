@@ -140,12 +140,39 @@ namespace SmartGoldbergEmu.Helpers
                 return false;
 
             if (TryResolvePrimaryExecutable(game, out fullExecutablePath))
+            {
+                if (Services.StubKitService.TryResolveSteamStubPatchTarget(fullExecutablePath, out string stubTarget)
+                    && !string.IsNullOrEmpty(stubTarget))
+                {
+                    fullExecutablePath = stubTarget;
+                }
+
                 return true;
+            }
 
             if (TryResolveExecutableFromGameFolderFields(game.StartFolder, game.Path, out fullExecutablePath))
-                return true;
+            {
+                if (Services.StubKitService.TryResolveSteamStubPatchTarget(fullExecutablePath, out string stubTarget)
+                    && !string.IsNullOrEmpty(stubTarget))
+                {
+                    fullExecutablePath = stubTarget;
+                }
 
-            return TryResolveStoredExecutable(game, out fullExecutablePath);
+                return true;
+            }
+
+            if (TryResolveStoredExecutable(game, out fullExecutablePath))
+            {
+                if (Services.StubKitService.TryResolveSteamStubPatchTarget(fullExecutablePath, out string stubTarget)
+                    && !string.IsNullOrEmpty(stubTarget))
+                {
+                    fullExecutablePath = stubTarget;
+                }
+
+                return true;
+            }
+
+            return false;
         }
 
         // GameConfig.Path is relative to the game folder, or a legacy absolute path.

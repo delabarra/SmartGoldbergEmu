@@ -135,6 +135,49 @@ namespace SmartGoldbergEmu.Tests.Services
         }
 
         [Fact]
+        public void LaunchGame_steamclient_mode_moves_game_steamclient_aside_and_restores_it()
+        {
+            using (var harness = new LaunchDeployTestHarness())
+            {
+                string gameFolder = TestFileHelper.CreateTempDirectory("sge-game-steamclient-stray-");
+                try
+                {
+                    harness.CreateGameInstall(gameFolder, out string executablePath);
+                    string steamClientPath = Path.Combine(gameFolder, PathConstants.GoldbergSteamClientDll64);
+                    string backupPath = steamClientPath + PathConstants.SteamApiBackupSidecarExtension;
+                    harness.WriteMarkerFile(steamClientPath, LaunchDeployTestHarness.OriginalFileMarker);
+                    harness.WriteMarkerFile(
+                        Path.Combine(gameFolder, PathConstants.GoldbergStandardSteamApiDll64),
+                        LaunchDeployTestHarness.OriginalFileMarker);
+                    harness.StageSteamClientGoldbergFiles();
+
+                    var game = harness.CreateGameConfig(
+                        LaunchDeployTestHarness.DefaultTestAppId,
+                        gameFolder,
+                        executablePath,
+                        GoldbergLaunchMode.SteamClient);
+
+                    var result = harness.LaunchService.LaunchGame(game, useEmulator: true);
+                    Assert.True(result.IsValid, result.ErrorMessage);
+                    Assert.False(File.Exists(steamClientPath), "Expected bundled steamclient beside exe to be moved aside for ActiveProcess.");
+                    Assert.True(File.Exists(backupPath));
+
+                    bool restored = LaunchDeployTestHarness.WaitUntil(
+                        () => File.Exists(steamClientPath)
+                            && !File.Exists(backupPath)
+                            && harness.ReadMarkerFile(steamClientPath) == LaunchDeployTestHarness.OriginalFileMarker,
+                        timeoutMs: 25000);
+
+                    Assert.True(restored, "Expected the game's steamclient to be restored after the game process exited.");
+                }
+                finally
+                {
+                    try { Directory.Delete(gameFolder, recursive: true); } catch { }
+                }
+            }
+        }
+
+        [Fact]
         public void LaunchGame_steam_dll_mode_moves_game_steamclient_aside_and_restores_it()
         {
             using (var harness = new LaunchDeployTestHarness())

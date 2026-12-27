@@ -395,9 +395,31 @@ namespace SmartGoldbergEmu.Helpers
         {
             string archName = arch == CpuArch.X64 ? "x64" : "x86";
             string subKey = relativeRoot.TrimEnd('\\') + "\\" + archName;
+            if (TryReadVcRuntimesSubKey(subKey, minMinor, RegistryView.Registry32, RegistryView.Registry64))
+                return true;
+
+            // x86 VC keys are often only under WOW6432Node when the 64-bit view cannot see Software\x86.
+            if (arch == CpuArch.X86
+                && Environment.Is64BitOperatingSystem
+                && TryReadVcRuntimesSubKey(
+                    @"SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x86",
+                    minMinor,
+                    RegistryView.Registry64))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool TryReadVcRuntimesSubKey(string subKey, int minMinor, params RegistryView[] views)
+        {
+            if (views == null || views.Length == 0)
+                views = new[] { RegistryView.Registry32, RegistryView.Registry64 };
+
             try
             {
-                foreach (RegistryView view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
+                foreach (RegistryView view in views)
                 {
                     using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
                     using (RegistryKey key = baseKey.OpenSubKey(subKey, false))

@@ -79,6 +79,65 @@ namespace SmartGoldbergEmu.Services
             return detect;
         }
 
+        // Steam launch entries may name a thin launcher while SteamStub sits on a nested binary (UE *-Win64-Shipping.exe).
+        public static bool TryResolveSteamStubPatchTarget(string launchExecutablePath, out string stubPatchTargetPath)
+        {
+            stubPatchTargetPath = null;
+            if (string.IsNullOrWhiteSpace(launchExecutablePath) || !File.Exists(launchExecutablePath))
+                return false;
+
+            if (DetectLooksLikeRemovableSteamStub(launchExecutablePath))
+            {
+                stubPatchTargetPath = Path.GetFullPath(launchExecutablePath.Trim());
+                return true;
+            }
+
+            string gameRoot;
+            try
+            {
+                gameRoot = Path.GetDirectoryName(Path.GetFullPath(launchExecutablePath.Trim()));
+            }
+            catch
+            {
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(gameRoot) || !Directory.Exists(gameRoot))
+                return false;
+
+            try
+            {
+                foreach (string candidate in Directory.EnumerateFiles(
+                             gameRoot,
+                             "*-Win64-Shipping.exe",
+                             SearchOption.AllDirectories))
+                {
+                    if (!PathValidationHelper.IsSafeFilePath(candidate))
+                        continue;
+                    string full = Path.GetFullPath(candidate);
+                    if (!DetectLooksLikeRemovableSteamStub(full))
+                        continue;
+
+                    stubPatchTargetPath = full;
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+
+            return false;
+        }
+
+        internal static bool DetectLooksLikeRemovableSteamStub(string executablePath)
+        {
+            DetectResult detect = DetectExecutable(executablePath);
+            if (detect == null || !detect.CanRemove || string.IsNullOrEmpty(detect.Name))
+                return false;
+
+            return detect.Name.IndexOf("SteamStub", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         public static void InvalidateDetectCache(string executablePath)
         {
             if (string.IsNullOrWhiteSpace(executablePath))

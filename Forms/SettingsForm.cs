@@ -10,7 +10,7 @@ using Timer = System.Windows.Forms.Timer;
 using SmartGoldbergEmu.Constants;
 using SmartGoldbergEmu.Helpers;
 using SmartGoldbergEmu.Models;
-using SmartGoldbergEmu.Properties;
+
 using SmartGoldbergEmu.Services;
 
 namespace SmartGoldbergEmu.Forms
@@ -1690,7 +1690,7 @@ namespace SmartGoldbergEmu.Forms
         {
             try
             {
-                if (picAvatar.Image != null && picAvatar.Image != Resources.gold_steam_128_logo)
+                if (picAvatar.Image != null && !AppBrandAssets.IsSharedGoldSteamLogo(picAvatar.Image))
                     picAvatar.Image.Dispose();
 
                 if (!string.IsNullOrEmpty(imagePath) && File.Exists(imagePath))
@@ -1700,12 +1700,12 @@ namespace SmartGoldbergEmu.Forms
                     picAvatar.Image = Image.FromStream(new MemoryStream(File.ReadAllBytes(imagePath)));
                 }
                 else
-                    picAvatar.Image = Resources.gold_steam_128_logo;
+                    picAvatar.Image = AppBrandAssets.GoldSteamLogo128;
             }
             catch (Exception ex)
             {
                 LogRedactionHelper.WriteDebug($"Failed to load avatar image: {ex.Message}");
-                picAvatar.Image = Resources.gold_steam_128_logo;
+                picAvatar.Image = AppBrandAssets.GoldSteamLogo128;
             }
         }
 

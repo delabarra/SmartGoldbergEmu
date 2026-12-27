@@ -97,7 +97,35 @@ namespace SmartGoldbergEmu.Services
         private static byte[] _placeholderJpegBytes;
         private static readonly object _placeholderJpegBytesLock = new object();
 
-        private static string GetAchievementPlaceholderImagePath()
+        private static bool TryLoadAchievementPlaceholderBitmap(out Bitmap bitmap)
+        {
+            bitmap = null;
+            if (EmbeddedAssemblyResourceHelper.TryLoadBitmap(
+                    typeof(AchievementService),
+                    PathConstants.LauncherAchievementPlaceholderImageFileName,
+                    out Bitmap embedded))
+            {
+                bitmap = embedded;
+                return true;
+            }
+
+            string diskPath = ResolveAchievementPlaceholderImagePathOnDisk();
+            if (string.IsNullOrEmpty(diskPath))
+                return false;
+
+            try
+            {
+                bitmap = new Bitmap(diskPath);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        // Dev/layout fallback when running without a full build embed (e.g. loose file in repo tree).
+        private static string ResolveAchievementPlaceholderImagePathOnDisk()
         {
             if (_cachedPlaceholderImagePath != null)
                 return _cachedPlaceholderImagePath;
@@ -164,12 +192,15 @@ namespace SmartGoldbergEmu.Services
             return false;
         }
 
-        private static bool TrySaveJpegFromBitmapSource(string sourcePath, string destPath)
+        private static bool TryWritePlaceholderJpeg(string destPath)
         {
+            byte[] jpeg = GetPlaceholderJpegBytes();
+            if (jpeg == null || jpeg.Length == 0)
+                return false;
+
             try
             {
-                using (var bmp = new Bitmap(sourcePath))
-                    bmp.Save(destPath, ImageFormat.Jpeg);
+                File.WriteAllBytes(destPath, jpeg);
                 return true;
             }
             catch
@@ -185,14 +216,13 @@ namespace SmartGoldbergEmu.Services
                 if (_placeholderJpegBytes != null)
                     return _placeholderJpegBytes;
 
-                string source = GetAchievementPlaceholderImagePath();
-                if (string.IsNullOrEmpty(source))
+                if (!TryLoadAchievementPlaceholderBitmap(out Bitmap bmp) || bmp == null)
                     return null;
 
                 try
                 {
+                    using (bmp)
                     using (var ms = new MemoryStream())
-                    using (var bmp = new Bitmap(source))
                     {
                         bmp.Save(ms, ImageFormat.Jpeg);
                         _placeholderJpegBytes = ms.ToArray();
@@ -612,15 +642,13 @@ namespace SmartGoldbergEmu.Services
 
         public Image LoadPlaceholderAchievementIcon(Size imageSize)
         {
-            string path = GetAchievementPlaceholderImagePath();
-            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            if (TryLoadAchievementPlaceholderBitmap(out Bitmap source) && source != null)
             {
                 try
                 {
-                    using (var fileStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                    using (var sourceImage = Image.FromStream(fileStream))
+                    using (source)
                     {
-                        return new Bitmap(sourceImage, imageSize);
+                        return new Bitmap(source, imageSize);
                     }
                 }
                 catch
@@ -1330,27 +1358,26 @@ namespace SmartGoldbergEmu.Services
 
                 string iconPath = Path.Combine(imagesFolder, achievementName + ".jpg");
                 bool imagesCreated = false;
-                string achievementImagePath = GetAchievementPlaceholderImagePath();
-
-                if (!string.IsNullOrEmpty(achievementImagePath))
+                if (GetPlaceholderJpegBytes() != null)
                 {
                     if (ProgressActive(progressMode) && !ProgressBarOnly(progressMode))
                         _taskReportService?.SetMessage("Creating achievement image...");
-                    if (TrySaveJpegFromBitmapSource(achievementImagePath, iconPath))
+                    if (TryWritePlaceholderJpeg(iconPath))
                     {
                         imagesCreated = true;
                         Program.LogService?.LogDebug("Successfully created dummy achievement image");
                     }
                     else
                     {
-                        Program.LogService?.LogWarning($"Failed to create achievement image from {achievementImagePath}");
+                        Program.LogService?.LogWarning("Failed to create achievement image from embedded achievement.png.");
                         if (ProgressActive(progressMode) && !ProgressBarOnly(progressMode))
                             _taskReportService?.SetProgress(0, 100);
                     }
                 }
                 else
                 {
-                    Program.LogService?.LogWarning("Could not find achievement.png in Resources/Images folder. Creating achievement without images.");
+                    Program.LogService?.LogWarning(
+                        "Could not load embedded achievement.png. Creating achievement without images.");
                 }
 
                 // One placeholder JPEG serves as both locked and unlocked icon paths.

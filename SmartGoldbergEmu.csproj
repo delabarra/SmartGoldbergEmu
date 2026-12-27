@@ -234,6 +234,8 @@
     <Compile Include="Generators\TileGenerator.cs" />
     <Compile Include="Generators\StatsGenerator.cs" />
     <Compile Include="Validation\SteamApiValidator.cs" />
+    <Compile Include="Helpers\AppBrandAssets.cs" />
+    <Compile Include="Helpers\EmbeddedAssemblyResourceHelper.cs" />
     <Compile Include="Helpers\AuthenticodeHelper.cs" />
     <Compile Include="Helpers\AchievementPreviewHelper.cs" />
     <Compile Include="Helpers\GamesInfosDatasHelper.cs" />
@@ -249,6 +251,7 @@
     <Compile Include="Helpers\DuplicateGameDialogHelper.cs" />
     <Compile Include="Helpers\RemoveGamesDialogHelper.cs" />
     <Compile Include="Helpers\MissingGameDependenciesDialogHelper.cs" />
+    <Compile Include="Helpers\GameDependencyArchHelper.cs" />
     <Compile Include="Helpers\GameDependencyLaunchHelper.cs" />
     <Compile Include="Helpers\SteamRedistributablePresence.cs" />
     <Compile Include="Models\PendingGameDependency.cs" />
@@ -314,11 +317,7 @@
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Properties\GeneratedVersionAssemblyInfo.cs" />
-    <Compile Include="Properties\Resources.Designer.cs">
-      <AutoGen>True</AutoGen>
-      <DesignTime>True</DesignTime>
-      <DependentUpon>Resources.resx</DependentUpon>
-    </Compile>
+
     <Compile Include="Services\AchievementService.cs" />
     <Compile Include="Services\AddSaveTaskReport.cs" />
     <Compile Include="Services\GoldbergArtifactService.cs" />
@@ -465,6 +464,7 @@
     <Compile Include="Services\GameCredentialPersistenceService.cs" />
     <Compile Include="Services\LegacyImportService.cs" />
   </ItemGroup>
+
   <ItemGroup>
     <EmbeddedResource Include="Forms\AboutForm.resx">
       <DependentUpon>AboutForm.cs</DependentUpon>
@@ -495,11 +495,11 @@
     </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Properties\Resources.resx">
-      <Generator>ResXFileCodeGenerator</Generator>
-      <LastGenOutput>Resources.Designer.cs</LastGenOutput>
-    </EmbeddedResource>
+
     <EmbeddedResource Include="Resources\FallbackTileArt.csv" />
+    <EmbeddedResource Include="Resources\Icons\SteamGoldx128.ico" />
+    <EmbeddedResource Include="Resources\Images\SteamGoldx128.png" />
+    <EmbeddedResource Include="Resources\Images\achievement.png" />
   </ItemGroup>
   <PropertyGroup>
     <PrepareResourcesDependsOn>BuildEmbeddedLauncherUpdater;$(PrepareResourcesDependsOn)</PrepareResourcesDependsOn>

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using SmartGoldbergEmu.Helpers;
+using SmartGoldbergEmu.Models;
 using SmartGoldbergEmu.Services;
 using SmartGoldbergEmu.Tests.Fakes;
 using SteamKit;
@@ -116,6 +117,46 @@ namespace SmartGoldbergEmu.Tests.Services
                 Path.Combine(Path.GetTempPath(), "sge-missing-install-folder-" + Guid.NewGuid().ToString("N")));
 
             Assert.True(result.IsSuccess);
+        }
+
+        [Fact]
+        public void DiscoverPendingDependencies_Northgard_when_vc2022_present_should_be_empty()
+        {
+            const string northgardPath = @"G:\Steam Games\steamapps\common\Northgard";
+            if (!Directory.Exists(northgardPath))
+                return;
+
+            var game = new GameConfig
+            {
+                AppId = 466560,
+                AppName = "Northgard",
+                StartFolder = northgardPath,
+                Path = "Northgard.exe"
+            };
+
+            var service = new SteamInstallScriptService(new NullLogService(), new SteamProductInfoService());
+            var pending = service.DiscoverPendingDependencies(game, northgardPath);
+
+            bool vc2022X86 = SteamRedistributablePresence.IsConfidentlyPresent(
+                228989,
+                null,
+                @"_CommonRedist\vcredist\2022\installscript.vdf",
+                "x86");
+            bool vc2022X64 = SteamRedistributablePresence.IsConfidentlyPresent(
+                228989,
+                null,
+                @"_CommonRedist\vcredist\2022\installscript.vdf",
+                "x64");
+
+            if (vc2022X86 && vc2022X64)
+            {
+                Assert.Empty(pending);
+                return;
+            }
+
+            // Machine genuinely missing VC++ 2022 — discovery should name it, not unrelated runtimes.
+            Assert.All(pending, p =>
+                Assert.Contains("Visual C++ 2022", p.DisplayName ?? string.Empty, StringComparison.OrdinalIgnoreCase));
         }
 
         [Fact]

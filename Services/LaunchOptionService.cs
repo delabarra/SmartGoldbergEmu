@@ -987,6 +987,8 @@ namespace SmartGoldbergEmu.Services
                 score += 50;
 
             score += ScoreOsArchPreference(opt.OsArch);
+            if (string.IsNullOrWhiteSpace(opt.Parameters))
+                score += 8;
             return score;
         }
 
@@ -1029,6 +1031,23 @@ namespace SmartGoldbergEmu.Services
                 if (!string.IsNullOrEmpty(t) && t.Equals("default", StringComparison.OrdinalIgnoreCase))
                     return i;
             }
+
+            // Northgard-like titles expose only option1 rows on Windows (no default type).
+            for (int i = 0; i < options.Count; i++)
+            {
+                LaunchOption opt = options[i];
+                if (opt == null)
+                    continue;
+                string t = opt.Type != null ? opt.Type.Trim() : string.Empty;
+                if (!t.Equals("option1", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (string.IsNullOrWhiteSpace(opt.Description))
+                    continue;
+                if (!string.IsNullOrWhiteSpace(opt.Parameters))
+                    continue;
+                return i;
+            }
+
             return 0;
         }
 

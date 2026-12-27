@@ -1,4 +1,4 @@
-using SmartGoldbergEmu.Properties;
+using SmartGoldbergEmu.Helpers;
 
 namespace SmartGoldbergEmu.Forms
 {
@@ -18,7 +18,7 @@ namespace SmartGoldbergEmu.Forms
         {
             if (disposing)
             {
-                if (picAvatar?.Image != null && picAvatar.Image != Resources.gold_steam_128_logo)
+                if (picAvatar?.Image != null && !AppBrandAssets.IsSharedGoldSteamLogo(picAvatar.Image))
                 {
                     picAvatar.Image.Dispose();
                 }
@@ -434,7 +434,7 @@ namespace SmartGoldbergEmu.Forms
             // picAvatar
             // 
             this.picAvatar.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.picAvatar.Image = global::SmartGoldbergEmu.Properties.Resources.gold_steam_128_logo;
+            this.picAvatar.Image = AppBrandAssets.GoldSteamLogo128;
             this.picAvatar.Location = new System.Drawing.Point(23, 19);
             this.picAvatar.Name = "picAvatar";
             this.picAvatar.Size = new System.Drawing.Size(108, 108);
